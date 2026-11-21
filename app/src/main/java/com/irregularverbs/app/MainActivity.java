@@ -1,0 +1,132 @@
+package com.irregularverbs.app;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.*;
+import org.json.JSONArray;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+public class MainActivity extends Activity {
+    private final ArrayList<String[]> verbs = new ArrayList<>();
+    private final Random random = new Random();
+    private LinearLayout root, content;
+    private SharedPreferences prefs;
+    private int current = 0, correct = 0, answered = 0, mode = 1;
+    private boolean locked = false;
+    private final int GREEN = Color.rgb(64, 177, 100), DARK = Color.rgb(30, 50, 43);
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().setStatusBarColor(DARK);
+        getWindow().setNavigationBarColor(Color.WHITE);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        prefs = getSharedPreferences("progress", MODE_PRIVATE);
+        try (InputStream in = getAssets().open("verbs.json")) {
+            byte[] bytes = new byte[in.available()]; int offset = 0, n;
+            while (offset < bytes.length && (n = in.read(bytes, offset, bytes.length - offset)) > 0) offset += n;
+            JSONArray data = new JSONArray(new String(bytes, StandardCharsets.UTF_8));
+            for (int i = 0; i < data.length(); i++) {
+                JSONArray item = data.getJSONArray(i);
+                verbs.add(new String[]{item.getString(0),item.getString(1),item.getString(2),item.getString(3)});
+            }
+        } catch (Exception e) { Toast.makeText(this,"Ошибка загрузки словаря",Toast.LENGTH_LONG).show(); }
+        showHome();
+    }
+    private int dp(int n) { return (int)(getResources().getDisplayMetrics().density*n+.5f); }
+    private GradientDrawable bg(int color,int radius) { GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius)); return d; }
+    private TextView text(String s,int size,boolean bold) { TextView v = new TextView(this); v.setText(s);v.setTextSize(size);v.setTextColor(DARK); if(bold)v.setTypeface(null,Typeface.BOLD);return v; }
+    private void space(LinearLayout l,int height) { View v = new View(this);l.addView(v,new LinearLayout.LayoutParams(1,dp(height))); }
+    private LinearLayout column() { LinearLayout l = new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l; }
+    private void start(String title) {
+        root = column();root.setBackgroundColor(Color.rgb(247,250,248));setContentView(root);
+        TextView header = text("‹    "+title,22,true);header.setTextColor(Color.WHITE);header.setPadding(dp(22),dp(18),dp(16),dp(18));header.setBackgroundColor(DARK);
+        header.setOnClickListener(v->showHome());root.addView(header);
+        ScrollView scroll = new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        content = column();content.setPadding(dp(20),dp(22),dp(20),dp(24));scroll.addView(content);
+    }
+    private void button(LinearLayout parent,String title,Runnable click) {
+        TextView b = text(title,17,true);b.setGravity(Gravity.CENTER);b.setTextColor(Color.WHITE);b.setPadding(dp(14),dp(17),dp(14),dp(17));b.setBackground(bg(GREEN,15));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);parent.addView(b,p);b.setOnClickListener(v->click.run());
+    }
+    private void label(String value) { TextView t=text(value,17,false);t.setPadding(dp(4),dp(8),dp(4),dp(8));content.addView(t); }
+    private void showHome() {
+        start("Irregular Verbs");
+        TextView hero=text("Учи неправильные глаголы 🇬🇧",27,true);content.addView(hero);space(content,12);
+        label("В словаре: "+verbs.size()+" глаголов");
+        label("Правильных ответов: "+prefs.getInt("right",0));
+        label("Всего ответов: "+prefs.getInt("total",0));space(content,20);
+        button(content,"🎯  Начать тренировку",()->{answered=0;correct=0;nextQuestion();});
+        button(content,"📖  Открыть словарь",this::showDictionary);
+        button(content,"📊  Мой прогресс",this::showStats);
+        label("Приложение работает без интернета. Результаты сохраняются на устройстве.");
+    }
+    private void showDictionary() {
+        start("Словарь");label("V1 — Infinitive  •  V2 — Past Simple  •  V3 — Past Participle");
+        for(String[] verb:verbs) {
+            LinearLayout card=column();card.setPadding(dp(16),dp(12),dp(16),dp(12));card.setBackground(bg(Color.WHITE,14));
+            card.addView(text(verb[0]+" — "+verb[3],18,true));space(card,5);
+            TextView forms=text(verb[0]+"  ·  "+verb[1]+"  ·  "+verb[2],15,false);forms.setTextColor(Color.DKGRAY);card.addView(forms);
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(9);content.addView(card,p);
+        }
+    }
+    private void nextQuestion() {
+        if(verbs.isEmpty()) {showHome();return;}
+        if(answered>=10){showResults();return;}
+        start("Тренировка  "+(answered+1)+"/10");locked=false;
+        current=random.nextInt(verbs.size());mode=1+random.nextInt(3);
+        String[] item=verbs.get(current);
+        label("Выбери правильный ответ");space(content,12);
+        TextView word=text(item[0],34,true);word.setGravity(Gravity.CENTER);content.addView(word);
+        TextView meaning=text(item[3],17,false);meaning.setGravity(Gravity.CENTER);content.addView(meaning);space(content,18);
+        String question=mode==1?"Форма Past Simple (V2)":mode==2?"Форма Past Participle (V3)":"Перевод";
+        label(question);space(content,12);
+        int field=mode==3?3:mode;
+        String answer=item[field];
+        LinkedHashSet<String> options=new LinkedHashSet<>();options.add(answer);
+        int attempts=0;
+        while(options.size()<4 && attempts++<500)options.add(verbs.get(random.nextInt(verbs.size()))[field]);
+        ArrayList<String> shuffled=new ArrayList<>(options);Collections.shuffle(shuffled);
+        for(String option:shuffled) {
+            TextView b=text(option,18,true);b.setGravity(Gravity.CENTER);b.setPadding(dp(12),dp(17),dp(12),dp(17));b.setBackground(bg(Color.WHITE,14));
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(10);content.addView(b,p);
+            b.setOnClickListener(v->{
+                if(locked)return;locked=true;answered++;
+                boolean ok=option.equals(answer);if(ok)correct++;
+                prefs.edit().putInt("total",prefs.getInt("total",0)+1).putInt("right",prefs.getInt("right",0)+(ok?1:0))
+                    .putInt("seen_"+item[0],prefs.getInt("seen_"+item[0],0)+1)
+                    .putInt("right_"+item[0],prefs.getInt("right_"+item[0],0)+(ok?1:0)).apply();
+                b.setBackground(bg(ok?Color.rgb(201,245,214):Color.rgb(255,216,216),14));
+                label(ok?"✓ Верно!":"✕ Правильный ответ: "+answer);
+                space(content,10);button(content,"Продолжить →",this::nextQuestion);
+            });
+        }
+    }
+    private void showResults() {
+        start("Урок завершён");
+        TextView trophy=text("🏆",54,true);trophy.setGravity(Gravity.CENTER);content.addView(trophy);
+        TextView score=text(correct+" / 10",38,true);score.setGravity(Gravity.CENTER);content.addView(score);
+        label("Правильных ответов: "+correct+". Продолжай тренироваться, чтобы закрепить формы.");space(content,20);
+        button(content,"Ещё 10 вопросов",()->{answered=0;correct=0;nextQuestion();});button(content,"На главную",this::showHome);
+    }
+    private void showStats() {
+        start("Мой прогресс");int total=prefs.getInt("total",0),right=prefs.getInt("right",0),studied=0;
+        for(String[] item:verbs)if(prefs.getInt("seen_"+item[0],0)>0)studied++;
+        label("Ответов всего: "+total);label("Правильных: "+right);
+        label("Точность: "+(total==0?0:Math.round(100f*right/total))+"%");
+        label("Встречалось глаголов: "+studied+" из "+verbs.size());
+        space(content,14);label("Сложные глаголы:");int mistakes=0;
+        for(String[] item:verbs) {
+            int seen=prefs.getInt("seen_"+item[0],0),ok=prefs.getInt("right_"+item[0],0);
+            if(seen>ok){label(item[0]+" — "+item[3]+" (ошибок: "+(seen-ok)+")");mistakes++;}
+        }
+        if(mistakes==0)label("Пока нет ошибок — так держать!");
+    }
+}

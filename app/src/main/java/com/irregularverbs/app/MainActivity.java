@@ -19,7 +19,8 @@ public class MainActivity extends Activity {
     private final Random random = new Random();
     private LinearLayout root, content;
     private SharedPreferences prefs;
-    private int current = 0, correct = 0, answered = 0, mode = 1;
+    private int current = 0, correct = 0, answered = 0, mode = 0, level = 0;
+    private final String[] levels = {"A1", "A2", "B1", "B2"};
     private boolean locked = false;
     private final int GREEN = Color.rgb(64, 177, 100), DARK = Color.rgb(30, 50, 43);
 
@@ -63,10 +64,25 @@ public class MainActivity extends Activity {
         label("В словаре: "+verbs.size()+" глаголов");
         label("Правильных ответов: "+prefs.getInt("right",0));
         label("Всего ответов: "+prefs.getInt("total",0));space(content,20);
-        button(content,"🎯  Начать тренировку",()->{answered=0;correct=0;nextQuestion();});
+        button(content,"🎯  Выбрать уровень",this::showLevels);
         button(content,"📖  Открыть словарь",this::showDictionary);
         button(content,"📊  Мой прогресс",this::showStats);
         label("Приложение работает без интернета. Результаты сохраняются на устройстве.");
+    }
+    private void showLevels() {
+        start("Выбор уровня");
+        label("Уровни — это сложность упражнений, а не официальная оценка CEFR.");
+        space(content,12);
+        String[] details = {
+            "A1 · Начальный — русский глагол → три английские формы",
+            "A2 · Базовый — три формы и Past Simple",
+            "B1 · Средний — смешанные задания и переводы",
+            "B2 · Продвинутый — смешанные задания в обе стороны"
+        };
+        for (int i=0;i<details.length;i++) {
+            final int chosen=i;
+            button(content,details[i],()->{level=chosen;answered=0;correct=0;nextQuestion();});
+        }
     }
     private void showDictionary() {
         start("Словарь");label("V1 — Infinitive  •  V2 — Past Simple  •  V3 — Past Participle");
@@ -77,35 +93,60 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(9);content.addView(card,p);
         }
     }
+    private String forms(String[] item) {
+        return item[0]+", "+item[1]+", "+item[2];
+    }
     private void nextQuestion() {
         if(verbs.isEmpty()) {showHome();return;}
         if(answered>=10){showResults();return;}
-        start("Тренировка  "+(answered+1)+"/10");locked=false;
-        current=random.nextInt(verbs.size());mode=1+random.nextInt(3);
+        start("Уровень "+levels[level]+"  ·  "+(answered+1)+"/10");
+        locked=false;
+        current=random.nextInt(verbs.size());
+        mode=level==0?0:level==1?random.nextInt(2):level==2?random.nextInt(4):random.nextInt(5);
         String[] item=verbs.get(current);
-        label("Выбери правильный ответ");space(content,12);
-        TextView word=text(item[0],34,true);word.setGravity(Gravity.CENTER);content.addView(word);
-        TextView meaning=text(item[3],17,false);meaning.setGravity(Gravity.CENTER);content.addView(meaning);space(content,18);
-        String question=mode==1?"Форма Past Simple (V2)":mode==2?"Форма Past Participle (V3)":"Перевод";
-        label(question);space(content,12);
-        int field=mode==3?3:mode;
-        String answer=item[field];
-        LinkedHashSet<String> options=new LinkedHashSet<>();options.add(answer);
+        // 0: Russian -> full paradigm; 1: English -> V2;
+        // 2: English -> V3; 3: English -> Russian; 4: English forms -> Russian.
+        int field=mode==0?-1:mode==1?1:mode==2?2:3;
+        String prompt=mode==0?item[3]:mode==4?forms(item):item[0];
+        String question=mode==0?"Выбери три формы глагола":mode==1?"Выбери Past Simple (V2)":mode==2?"Выбери Past Participle (V3)":"Выбери русский перевод";
+        label(question);
+        space(content,12);
+        TextView word=text(prompt,mode==4?25:34,true);
+        word.setGravity(Gravity.CENTER);
+        content.addView(word);
+        space(content,22);
+        String answer=field<0?forms(item):item[field];
+        LinkedHashSet<String> options=new LinkedHashSet<>();
+        options.add(answer);
         int attempts=0;
-        while(options.size()<4 && attempts++<500)options.add(verbs.get(random.nextInt(verbs.size()))[field]);
-        ArrayList<String> shuffled=new ArrayList<>(options);Collections.shuffle(shuffled);
+        while(options.size()<4 && attempts++<500) {
+            String[] candidate=verbs.get(random.nextInt(verbs.size()));
+            options.add(field<0?forms(candidate):candidate[field]);
+        }
+        ArrayList<String> shuffled=new ArrayList<>(options);
+        Collections.shuffle(shuffled);
         for(String option:shuffled) {
-            TextView b=text(option,18,true);b.setGravity(Gravity.CENTER);b.setPadding(dp(12),dp(17),dp(12),dp(17));b.setBackground(bg(Color.WHITE,14));
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(10);content.addView(b,p);
+            TextView b=text(option,mode==0?16:18,true);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(dp(12),dp(17),dp(12),dp(17));
+            b.setBackground(bg(Color.WHITE,14));
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
+            p.bottomMargin=dp(10);
+            content.addView(b,p);
             b.setOnClickListener(v->{
-                if(locked)return;locked=true;answered++;
-                boolean ok=option.equals(answer);if(ok)correct++;
-                prefs.edit().putInt("total",prefs.getInt("total",0)+1).putInt("right",prefs.getInt("right",0)+(ok?1:0))
+                if(locked)return;
+                locked=true;answered++;
+                boolean ok=option.equals(answer);
+                if(ok)correct++;
+                prefs.edit().putInt("total",prefs.getInt("total",0)+1)
+                    .putInt("right",prefs.getInt("right",0)+(ok?1:0))
                     .putInt("seen_"+item[0],prefs.getInt("seen_"+item[0],0)+1)
-                    .putInt("right_"+item[0],prefs.getInt("right_"+item[0],0)+(ok?1:0)).apply();
+                    .putInt("right_"+item[0],prefs.getInt("right_"+item[0],0)+(ok?1:0))
+                    .apply();
                 b.setBackground(bg(ok?Color.rgb(201,245,214):Color.rgb(255,216,216),14));
                 label(ok?"✓ Верно!":"✕ Правильный ответ: "+answer);
-                space(content,10);button(content,"Продолжить →",this::nextQuestion);
+                space(content,10);
+                button(content,"Продолжить →",this::nextQuestion);
             });
         }
     }
@@ -114,7 +155,7 @@ public class MainActivity extends Activity {
         TextView trophy=text("🏆",54,true);trophy.setGravity(Gravity.CENTER);content.addView(trophy);
         TextView score=text(correct+" / 10",38,true);score.setGravity(Gravity.CENTER);content.addView(score);
         label("Правильных ответов: "+correct+". Продолжай тренироваться, чтобы закрепить формы.");space(content,20);
-        button(content,"Ещё 10 вопросов",()->{answered=0;correct=0;nextQuestion();});button(content,"На главную",this::showHome);
+        button(content,"Ещё 10 вопросов",()->{answered=0;correct=0;nextQuestion();});button(content,"Выбрать уровень",this::showLevels);button(content,"На главную",this::showHome);
     }
     private void showStats() {
         start("Мой прогресс");int total=prefs.getInt("total",0),right=prefs.getInt("right",0),studied=0;

@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
     private LinearLayout root, content;
     private SharedPreferences prefs;
     private int current = 0, correct = 0, answered = 0, mode = 0, level = 0;
-    private final String[] levels = {"A1", "A2", "B1", "B2"};
+    private final String[] levels = {"A1", "A2", "B1", "B2", "C1", "C2"};
     private boolean locked = false;
     private final int GREEN = Color.rgb(64, 177, 100), DARK = Color.rgb(30, 50, 43);
 
@@ -77,7 +77,9 @@ public class MainActivity extends Activity {
             "A1 · Начальный — русский глагол → три английские формы",
             "A2 · Базовый — три формы и Past Simple",
             "B1 · Средний — смешанные задания и переводы",
-            "B2 · Продвинутый — смешанные задания в обе стороны"
+            "B2 · Выше среднего — смешанные задания в обе стороны",
+            "C1 · Продвинутый — впиши Past Simple или Past Participle",
+            "C2 · Мастерство — впиши все три формы без подсказок"
         };
         for (int i=0;i<details.length;i++) {
             final int chosen=i;
@@ -102,20 +104,38 @@ public class MainActivity extends Activity {
         start("Уровень "+levels[level]+"  ·  "+(answered+1)+"/10");
         locked=false;
         current=random.nextInt(verbs.size());
-        mode=level==0?0:level==1?random.nextInt(2):level==2?random.nextInt(4):random.nextInt(5);
+        mode=level==0?0:level==1?random.nextInt(2):level==2?random.nextInt(4):level==3?random.nextInt(5):level==4?5+random.nextInt(2):7;
         String[] item=verbs.get(current);
         // 0: Russian -> full paradigm; 1: English -> V2;
         // 2: English -> V3; 3: English -> Russian; 4: English forms -> Russian.
-        int field=mode==0?-1:mode==1?1:mode==2?2:3;
-        String prompt=mode==0?item[3]:mode==4?forms(item):item[0];
-        String question=mode==0?"Выбери три формы глагола":mode==1?"Выбери Past Simple (V2)":mode==2?"Выбери Past Participle (V3)":"Выбери русский перевод";
+        int field=mode==0?-1:mode==1||mode==5?1:mode==2||mode==6?2:3;
+        String prompt=mode==0||mode==7?item[3]:mode==4?forms(item):item[0];
+        String question=mode==0?"Выбери три формы глагола":mode==1?"Выбери Past Simple (V2)":mode==2?"Выбери Past Participle (V3)":mode==5?"Впиши Past Simple (V2)":mode==6?"Впиши Past Participle (V3)":mode==7?"Впиши V1, V2, V3 через запятую":"Выбери русский перевод";
         label(question);
         space(content,12);
         TextView word=text(prompt,mode==4?25:34,true);
         word.setGravity(Gravity.CENTER);
         content.addView(word);
         space(content,22);
-        String answer=field<0?forms(item):item[field];
+        String answer=mode==7||field<0?forms(item):item[field];
+        if(mode>=5) {
+            EditText input=new EditText(this);
+            input.setSingleLine(true);
+            input.setTextSize(19);
+            input.setHint(mode==7?"V1, V2, V3":"Английская форма");
+            content.addView(input,new LinearLayout.LayoutParams(-1,-2));
+            space(content,16);
+            button(content,"Проверить ответ",()->{
+                if(locked)return;
+                locked=true;
+                String entered=input.getText().toString().trim();
+                boolean ok=matchesAnswer(entered,answer,mode==7);
+                recordAnswer(item,ok);
+                label(ok?"✓ Верно!":"✕ Правильный ответ: "+answer);
+                button(content,"Продолжить →",this::nextQuestion);
+            });
+            return;
+        }
         LinkedHashSet<String> options=new LinkedHashSet<>();
         options.add(answer);
         int attempts=0;
@@ -135,20 +155,40 @@ public class MainActivity extends Activity {
             content.addView(b,p);
             b.setOnClickListener(v->{
                 if(locked)return;
-                locked=true;answered++;
+                locked=true;
                 boolean ok=option.equals(answer);
-                if(ok)correct++;
-                prefs.edit().putInt("total",prefs.getInt("total",0)+1)
-                    .putInt("right",prefs.getInt("right",0)+(ok?1:0))
-                    .putInt("seen_"+item[0],prefs.getInt("seen_"+item[0],0)+1)
-                    .putInt("right_"+item[0],prefs.getInt("right_"+item[0],0)+(ok?1:0))
-                    .apply();
+                recordAnswer(item,ok);
                 b.setBackground(bg(ok?Color.rgb(201,245,214):Color.rgb(255,216,216),14));
                 label(ok?"✓ Верно!":"✕ Правильный ответ: "+answer);
                 space(content,10);
                 button(content,"Продолжить →",this::nextQuestion);
             });
         }
+    }
+    private boolean matchesAnswer(String entered,String expected,boolean allForms) {
+        String[] expectedForms=expected.split(",");
+        String[] typed=entered.toLowerCase(Locale.ROOT).trim().split(",");
+        if(allForms) {
+            if(typed.length!=3)return false;
+            for(int i=0;i<3;i++)if(!matchesVariant(typed[i].trim(),expectedForms[i].trim()))return false;
+            return true;
+        }
+        return matchesVariant(entered.toLowerCase(Locale.ROOT),expected);
+    }
+    private boolean matchesVariant(String typed,String variants) {
+        for(String v:variants.toLowerCase(Locale.ROOT).split("/")) {
+            if(typed.trim().replaceAll("\\s+"," ").equals(v.trim().replaceAll("\\s+"," ")))return true;
+        }
+        return false;
+    }
+    private void recordAnswer(String[] item,boolean ok) {
+        answered++;
+        if(ok)correct++;
+        prefs.edit().putInt("total",prefs.getInt("total",0)+1)
+            .putInt("right",prefs.getInt("right",0)+(ok?1:0))
+            .putInt("seen_"+item[0],prefs.getInt("seen_"+item[0],0)+1)
+            .putInt("right_"+item[0],prefs.getInt("right_"+item[0],0)+(ok?1:0))
+            .apply();
     }
     private void showResults() {
         start("Урок завершён");
